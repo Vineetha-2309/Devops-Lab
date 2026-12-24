@@ -3,7 +3,7 @@ pipeline {
 
     parameters {
         string(name: 'OWNER', defaultValue: 'user21', description: 'Your lab username')
-        string(name: 'APP_PORT', defaultValue: '8080', description: 'Your assigned app port')
+        string(name: 'APP_PORT', defaultValue: '8089', description: 'Your assigned app port')
     }
 
     environment {
