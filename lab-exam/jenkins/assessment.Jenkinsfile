@@ -15,6 +15,7 @@ pipeline {
         // A2: Run unit tests with coverage and write coverage.xml
         stage('Test') {
             steps {
+                dir('lab-exam'){
                 sh '''
                     python3 -m venv .venv
                     . .venv/bin/activate
@@ -23,17 +24,21 @@ pipeline {
                     coverage xml -o coverage.xml
                     coverage report
                 '''
+                }
             }
         }
+        
 
         // A3: Create tarball and its .sha256 checksum
         stage('Package') {
             steps {
+                dir('lab-exam'){
                 sh '''
                     tar -czf "${TARBALL}" app.py requirements.txt Dockerfile
                     sha256sum "${TARBALL}" > "${SHA_FILE}"
                     cat "${SHA_FILE}"
                 '''
+                }
             }
         }
     }
