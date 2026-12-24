@@ -11,12 +11,12 @@ pipeline {
         TARBALL = "sre-lab-${params.OWNER}-${env.BUILD_NUMBER}.tar.gz"
         SHA_FILE = "sre-lab-${params.OWNER}-${env.BUILD_NUMBER}.tar.gz.sha256"
         GATE_OK = 'false'
-        // Update if your lab uses a different SonarQube URL
-        SONAR_HOST = "${env.SONAR_HOST_URL ?: 'http://sonarqube:9000'}"
+        SONAR_HOST = "${env.SONAR_HOST_URL ?: 'http://16.112.33.126:9000'}"
+        ARTIFACTORY_BASE = "${env.ARTIFACTORY_URL ?: 'http://16.112.33.126:8081/artifactory'}"
     }
 
     stages {
-        // A2: Run unit tests with coverage and write coverage.xml
+        // A2: Run unit tests with coverage and generate coverage.xml
         stage('Test') {
             steps {
                 dir('lab-exam') {
@@ -45,65 +45,67 @@ pipeline {
             }
         }
 
-        // B1: Analyse code in SonarQube with coverage.xml using sonar-token credential
+        // B1: Analyse code in SonarQube with coverage.xml
         stage('SonarQube Analysis') {
             steps {
                 dir('lab-exam') {
                     withCredentials([string(credentialsId: 'sonar-token', variable: 'SONAR_TOKEN')]) {
                         sh '''
+                            echo "Checking SonarQube host: ${SONAR_HOST}"
+                            curl -I -s --connect-timeout 5 "${SONAR_HOST}/api/system/status" || echo "WARN: Cannot reach ${SONAR_HOST}"
+
                             sonar-scanner \
                               -Dsonar.projectKey="${PROJECT_KEY}" \
                               -Dsonar.sources=. \
                               -Dsonar.python.coverage.reportPaths=coverage.xml \
                               -Dsonar.host.url="${SONAR_HOST}" \
-                              -Dsonar.login="${SONAR_TOKEN}"
+                              -Dsonar.token="${SONAR_TOKEN}"
+        // C1: Publish every build to dev/
+        stage('Publish to Dev') {
+            steps {
+                dir('lab-exam') {
+                    withCredentials([usernamePassword(credentialsId: 'artifactory-login', usernameVariable: 'ART_USER', passwordVariable: 'ART_PASS')]) {
+                        sh '''
+                            curl -sf -u "${ART_USER}:${ART_PASS}" \
+                              -T "${TARBALL}" \
+                              "${ARTIFACTORY_BASE}/training-local/${OWNER}/dev/${TARBALL}"
+                            curl -sf -u "${ART_USER}:${ART_PASS}" \
+                              -T "${SHA_FILE}" \
+                              "${ARTIFACTORY_BASE}/training-local/${OWNER}/dev/${SHA_FILE}"
+                            echo "Published ${TARBALL} to training-local/${OWNER}/dev/"
                         '''
                     }
                 }
             }
         }
 
-        // B2 & B3: Wait for quality gate, print status & coverage, mark UNSTABLE if failed
-        stage('Quality Gate') {
+        // C2 & C3: Promote ONLY if gate passed, and verify SHA256 matches
+        stage('Promote to Release') {
+            when {
+                expression { return env.GATE_OK == 'true' }
+            }
             steps {
-                script {
-                    withCredentials([string(credentialsId: 'sonar-token', variable: 'SONAR_TOKEN')]) {
-                        def gateStatus = ''
-                        timeout(time: 5, unit: 'MINUTES') {
-                            waitUntil {
-                                def resp = sh(
-                                    script: """
-                                        curl -sf -u "\${SONAR_TOKEN}:" \
-                                        "${SONAR_HOST}/api/qualitygates/project_status?projectKey=${PROJECT_KEY}"
-                                    """,
-                                    returnStdout: true
-                                ).trim()
-                                def json = readJSON text: resp
-                                gateStatus = json.projectStatus.status
-                                return (gateStatus != 'NONE' && gateStatus != 'PENDING')
-                            }
-                        }
+                dir('lab-exam') {
+                    withCredentials([usernamePassword(credentialsId: 'artifactory-login', usernameVariable: 'ART_USER', passwordVariable: 'ART_PASS')]) {
+                        sh '''
+                            curl -sf -u "${ART_USER}:${ART_PASS}" -X POST \
+                              "${ARTIFACTORY_BASE}/api/copy/training-local/${OWNER}/dev/${TARBALL}?to=/training-local/${OWNER}/release/${TARBALL}"
+                            curl -sf -u "${ART_USER}:${ART_PASS}" -X POST \
+                              "${ARTIFACTORY_BASE}/api/copy/training-local/${OWNER}/dev/${SHA_FILE}?to=/training-local/${OWNER}/release/${SHA_FILE}"
 
-                        def covResp = sh(
-                            script: """
-                                curl -sf -u "\${SONAR_TOKEN}:" \
-                                "${SONAR_HOST}/api/measures/component?component=${PROJECT_KEY}&metricKeys=coverage"
-                            """,
-                            returnStdout: true
-                        ).trim()
-                        def covJson = readJSON text: covResp
-                        def covVal = covJson.component.measures ? covJson.component.measures[0].value : 'N/A'
+                            BUILD_SHA=$(awk '{print $1}' "${SHA_FILE}")
+                            RELEASE_SHA=$(curl -sf -u "${ART_USER}:${ART_PASS}" \
+                              "${ARTIFACTORY_BASE}/training-local/${OWNER}/release/${TARBALL}" | sha256sum | awk '{print $1}')
 
-                        echo "Quality Gate Status: ${gateStatus}"
-                        echo "Overall Coverage: ${covVal}%"
+                            echo "Build SHA256: ${BUILD_SHA}"
+                            echo "Release SHA256: ${RELEASE_SHA}"
 
-                        if (gateStatus == 'OK') {
-                            env.GATE_OK = 'true'
-                        } else {
-                            env.GATE_OK = 'false'
-                            echo "QUALITY GATE FAILED (${gateStatus}): Build will NOT be promoted to release."
-                            currentBuild.result = 'UNSTABLE'
-                        }
+                            if [ "${BUILD_SHA}" != "${RELEASE_SHA}" ]; then
+                                echo "ERROR: Checksum mismatch!"
+                                exit 1
+                            fi
+                            echo "SUCCESS: Promoted file checksum matches build checksum."
+                        '''
                     }
                 }
             }
