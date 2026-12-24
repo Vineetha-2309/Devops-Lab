@@ -59,7 +59,7 @@ pipeline {
                               -Dsonar.sources=. \
                               -Dsonar.python.coverage.reportPaths=coverage.xml \
                               -Dsonar.host.url="${SONAR_HOST}" \
-                              -Dsonar.token="${SONAR_TOKEN}"
+                              -Dsonar.token="${SONAR_TOKEN}" '''
         // C1: Publish every build to dev/
         stage('Publish to Dev') {
             steps {
