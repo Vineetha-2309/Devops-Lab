@@ -53,7 +53,8 @@ pipeline {
                                 sonar-scanner \
                                   -Dsonar.projectKey="${PROJECT_KEY}" \
                                   -Dsonar.projectName="${PROJECT_KEY}" \
-                                  -Dsonar.sources=. \
+                                  -Dsonar.sources=app.py\
+                                  -Dsonar.tests=test_app.py\
                                   -Dsonar.python.coverage.reportPaths=coverage.xml \
                                   -Dsonar.token="${SONAR_TOKEN}"
                             '''
