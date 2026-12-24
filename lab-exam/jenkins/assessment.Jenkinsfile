@@ -42,8 +42,7 @@ pipeline {
             }
         }
     }
-}
-stage('SonarQube Analysis') {
+    stage('SonarQube Analysis') {
 steps {
 withCredentials([
 string(
@@ -60,6 +59,7 @@ sonar-scanner \
 -Dsonar.python.coverage.reportPaths=coverage.xml \
 -Dsonar.token=${SONAR_TOKEN}
 """
+}
 }
 }
 }
