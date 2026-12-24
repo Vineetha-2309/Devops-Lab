@@ -1,266 +1,114 @@
-/*pipeline {
-    agent { label 'linux-lab' }
- 
-    parameters {
-        string(name: 'OWNER', defaultValue: 'userN', description: 'Your lab username (e.g., user5)')
-        string(name: 'APP_PORT', defaultValue: '8080', description: 'Your assigned app port')
-    }
- 
-    environment {
-        TARBALL = "sre-lab-${params.OWNER}-${env.BUILD_NUMBER}.tar.gz"
-        SHA_FILE = "sre-lab-${params.OWNER}-${env.BUILD_NUMBER}.tar.gz.sha256"
-    }
- 
-    stages {
-        // A2: Run unit tests with coverage and write coverage.xml
-        stage('Test') {
-            steps {
-                dir('lab-exam'){
-                sh '''
-                    python3 -m venv .venv
-                    . .venv/bin/activate
-                    pip install -r requirements.txt coverage pytest || true
-                    coverage run -m unittest discover -p "test_*.py"
-                    coverage xml -o coverage.xml
-                    coverage report
-                '''
-                }
-            }
-        }
-       
- 
-        // A3: Create tarball and its .sha256 checksum
-        stage('Package') {
-            steps {
-                dir('lab-exam'){
-                sh '''
-                    tar -czf "${TARBALL}" app.py requirements.txt Dockerfile
-                    sha256sum "${TARBALL}" > "${SHA_FILE}"
-                    cat "${SHA_FILE}"
-                '''
-                }
-            }
-        }
-        pipeline {
-    agent { label 'linux-lab' }
- 
-    parameters {
-        string(name: 'OWNER', defaultValue: 'userN', description: 'Your lab username (e.g., user5)')
-        string(name: 'APP_PORT', defaultValue: '8080', description: 'Your assigned app port')
-    }
- 
-    environment {
-        TARBALL = "sre-lab-${params.OWNER}-${env.BUILD_NUMBER}.tar.gz"
-        SHA_FILE = "sre-lab-${params.OWNER}-${env.BUILD_NUMBER}.tar.gz.sha256"
-    }
- 
-    stages {
-        // A2: Run unit tests with coverage and write coverage.xml
-        stage('Test') {
-            steps {
-                dir('lab-exam'){
-                sh '''
-                    python3 -m venv .venv
-                    . .venv/bin/activate
-                    pip install -r requirements.txt coverage pytest || true
-                    coverage run -m unittest discover -p "test_*.py"
-                    coverage xml -o coverage.xml
-                    coverage report
-                '''
-                }
-            }
-        }
-       
- 
-        // A3: Create tarball and its .sha256 checksum
-        stage('Package') {
-            steps {
-                dir('lab-exam'){
-                sh '''
-                    tar -czf "${TARBALL}" app.py requirements.txt Dockerfile
-                    sha256sum "${TARBALL}" > "${SHA_FILE}"
-                    cat "${SHA_FILE}"
-                '''
-                }
-            }
-        }
-    }
-    stage('SonarQube Analysis') {
-steps {
-withCredentials([
-string(
-credentialsId: 'sonar-token',
-variable: 'SONAR_TOKEN'
-)
-]) {
-withSonarQubeEnv('SonarQube') {
-sh """
-sonar-scanner \
--Dsonar.projectKey=sre-lab-${OWNER} \
--Dsonar.projectName=sre-lab-${OWNER} \
--Dsonar.sources=. \
--Dsonar.python.coverage.reportPaths=coverage.xml \
--Dsonar.token=${SONAR_TOKEN}
-"""
-}
-}
-}
-}
-}
-
-    }
-}
-*/
-
 pipeline {
     agent { label 'linux-lab' }
- 
+
     parameters {
-        string(name: 'OWNER', defaultValue: 'user21')
-        string(name: 'APP_PORT', defaultValue: '8080')
+        string(name: 'OWNER', defaultValue: 'user21', description: 'Your lab username (e.g., user21)')
+        string(name: 'APP_PORT', defaultValue: '8080', description: 'Your assigned app port')
     }
- 
+
     environment {
-        LAB_SONAR_URL = 'http://16.112.33.126:9000'
+        PROJECT_KEY = "sre-lab-${params.OWNER}"
         TARBALL = "sre-lab-${params.OWNER}-${env.BUILD_NUMBER}.tar.gz"
-        SHA_FILE = "${TARBALL}.sha256"
+        SHA_FILE = "sre-lab-${params.OWNER}-${env.BUILD_NUMBER}.tar.gz.sha256"
+        GATE_OK = 'false'
     }
- 
+
     stages {
- 
+        // A2: Run unit tests with coverage and write coverage.xml
         stage('Test') {
             steps {
-                sh '''
-                    python3 -m venv .venv
-                    . .venv/bin/activate
- 
-                    pip install -r requirements.txt coverage pytest
- 
-                    coverage run --source=app -m unittest discover -p "test_*.py"
- 
-                    coverage xml -o coverage.xml
-                    coverage report
-                '''
-            }
-        }
- 
-        stage('Package') {
-            steps {
-                sh '''
-                    tar -czf "$TARBALL" app.py requirements.txt Dockerfile
- 
-                    sha256sum "$TARBALL" > "$SHA_FILE"
- 
-                    cat "$SHA_FILE"
-                '''
-            }
-        }
- 
-        stage('SonarQube Analysis') {
-            steps {
-                withCredentials([
-                    string(credentialsId: 'user21-sonar-token',
-                           variable: 'SONAR_TOKEN')
-                ]) {
+                dir('lab-exam') {
                     sh '''
-                        set +x
- 
-                        sonar-scanner \
-                          -Dsonar.host.url="$LAB_SONAR_URL" \
-                          -Dsonar.projectKey="sre-lab-$OWNER" \
-                          -Dsonar.sources=. \
-                          -Dsonar.inclusions=app.py \
-                          -Dsonar.python.coverage.reportPaths=coverage.xml
+                        python3 -m venv .venv
+                        . .venv/bin/activate
+                        pip install -r requirements.txt coverage pytest || true
+                        coverage run -m unittest discover -p "test_*.py"
+                        coverage xml -o coverage.xml
+                        coverage report
                     '''
                 }
             }
         }
- 
-        stage('Quality Gate') {
+
+        // A3: Create tarball and its .sha256 checksum
+        stage('Package') {
             steps {
-                withCredentials([
-                    string(credentialsId: 'user19sonar',
-                           variable: 'SONAR_TOKEN')
-                ]) {
-                    script {
-                        def gate = sh(
-                            returnStdout: true,
-                            script: '''
-                                set +x
- 
-                                python3 - <<'PY'
-import os
-import json
-import time
-import base64
-import urllib.request
- 
-url = os.environ['LAB_SONAR_URL'].rstrip('/')
-token = os.environ['SONAR_TOKEN']
-auth = base64.b64encode((token + ':').encode()).decode()
- 
-def get(path):
-    req = urllib.request.Request(
-        url + path,
-        headers={'Authorization': 'Basic ' + auth}
-    )
-    return json.load(urllib.request.urlopen(req, timeout=30))
- 
-with open('.scannerwork/report-task.txt') as f:
-    data = dict(line.strip().split('=', 1)
-                for line in f if '=' in line)
- 
-for i in range(60):
-    task = get('/api/ce/task?id=' + data['ceTaskId'])['task']
- 
-    if task['status'] == 'SUCCESS':
-        break
- 
-    if task['status'] in ('FAILED', 'CANCELED'):
-        raise RuntimeError(task['status'])
- 
-    time.sleep(5)
-else:
-    raise RuntimeError('SonarQube analysis timed out')
- 
-result = get('/api/qualitygates/project_status?analysisId='
-             + task['analysisId'])
- 
-print(result['projectStatus']['status'])
-PY
+                dir('lab-exam') {
+                    sh '''
+                        tar -czf "${TARBALL}" app.py requirements.txt Dockerfile
+                        sha256sum "${TARBALL}" > "${SHA_FILE}"
+                        cat "${SHA_FILE}"
+                    '''
+                }
+            }
+        }
+
+        // B1: Analyse code in SonarQube with coverage.xml imported
+        stage('SonarQube Analysis') {
+            steps {
+                dir('lab-exam') {
+                    withCredentials([string(credentialsId: 'user21-sonar-token', variable: 'SONAR_TOKEN')]) {
+                        withSonarQubeEnv('SonarQube') {
+                            sh '''
+                                sonar-scanner \
+                                  -Dsonar.projectKey="${PROJECT_KEY}" \
+                                  -Dsonar.projectName="${PROJECT_KEY}" \
+                                  -Dsonar.sources=. \
+                                  -Dsonar.python.coverage.reportPaths=coverage.xml \
+                                  -Dsonar.token="${SONAR_TOKEN}"
                             '''
-                        ).trim()
- 
-                        env.GATE_STATUS = gate
- 
-                        echo "Quality Gate Status: ${gate}"
- 
-                        sh '''
-                            set +x
- 
-                            curl -fsS -u "$SONAR_TOKEN:" \
-                            "$LAB_SONAR_URL/api/measures/component?component=sre-lab-$OWNER&metricKeys=coverage"
- 
-                            echo
-                        '''
- 
-                        if (gate != 'OK') {
-                            unstable('Quality gate failed. Build will not be promoted.')
-                        } else {
-                            echo 'Quality gate passed.'
                         }
                     }
                 }
             }
         }
-    }
- 
-    post {
-        always {
-            archiveArtifacts(
-                artifacts: '*.tar.gz,*.sha256,coverage.xml',
-                allowEmptyArchive: true
-            )
+
+        // B2 & B3: Wait for Quality Gate, print status & coverage, mark UNSTABLE if failed
+        stage('Quality Gate') {
+            steps {
+                script {
+                    withCredentials([string(credentialsId: 'sonar-token', variable: 'SONAR_TOKEN')]) {
+                        withSonarQubeEnv('SonarQube') {
+                            def gateStatus = ''
+                            timeout(time: 5, unit: 'MINUTES') {
+                                waitUntil {
+                                    def resp = sh(
+                                        script: """
+                                            curl -sf -u "\${SONAR_TOKEN}:" \
+                                            "\${SONAR_HOST_URL}/api/qualitygates/project_status?projectKey=${PROJECT_KEY}"
+                                        """,
+                                        returnStdout: true
+                                    ).trim()
+                                    def json = readJSON text: resp
+                                    gateStatus = json.projectStatus.status
+                                    return (gateStatus != 'NONE' && gateStatus != 'PENDING')
+                                }
+                            }
+
+                            def covResp = sh(
+                                script: """
+                                    curl -sf -u "\${SONAR_TOKEN}:" \
+                                    "\${SONAR_HOST_URL}/api/measures/component?component=${PROJECT_KEY}&metricKeys=coverage"
+                                """,
+                                returnStdout: true
+                            ).trim()
+                            def covJson = readJSON text: covResp
+                            def covVal = covJson.component.measures ? covJson.component.measures[0].value : 'N/A'
+
+                            echo "Quality Gate Status: ${gateStatus}"
+                            echo "Overall Coverage: ${covVal}%"
+
+                            if (gateStatus == 'OK') {
+                                env.GATE_OK = 'true'
+                            } else {
+                                env.GATE_OK = 'false'
+                                echo "QUALITY GATE FAILED (${gateStatus}): Build will NOT be promoted to release."
+                                currentBuild.result = 'UNSTABLE'
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
